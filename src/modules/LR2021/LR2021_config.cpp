@@ -200,7 +200,18 @@ int16_t LR2021::setStandbyXOSC(bool enable) {
   return(setRxTxFallbackMode(mode));
 }
 
-void LR2021::setRfSwitchTable(const uint32_t (&pins)[Module::RFSWITCH_MAX_PINS], const Module::RfSwitchMode_t table[]) {
+int16_t LR2021::applyRfSwitchTable(void) {
+  int16_t state = RADIOLIB_ERR_NONE;
+
+  // try to load the RF switch table provided by user
+  uint32_t pins[Module::RFSWITCH_MAX_PINS];
+  const Module::RfSwitchMode_t* table = nullptr;
+  this->mod->getRfSwitchTable(pins, &table);
+  if(table == nullptr) {
+    // if no RF switch matrix exists, then there's nothing to do
+    return(state);
+  }
+
   // find which pins are used
   // on LR2021, modes are configured per DIO (exact opposite of LR11x0)
   uint8_t dioConfigs[7] = { 0 };
@@ -222,13 +233,14 @@ void LR2021::setRfSwitchTable(const uint32_t (&pins)[Module::RFSWITCH_MAX_PINS],
     // For DIO = 5, only DIO_SLEEP_PULL_UP is accepted. Otherwise the SetDioFunction returns FAIL.
     uint8_t pull = dioNum == 0 ? RADIOLIB_LR2021_DIO_SLEEP_PULL_UP : RADIOLIB_LR2021_DIO_SLEEP_PULL_AUTO;
     // enable RF control for this pin and set the modes in which it is active
-    (void)this->setDioFunction(dioNum + 5, RADIOLIB_LR2021_DIO_FUNCTION_RF_SWITCH, pull);
-    (void)this->setDioRfSwitchConfig(dioNum + 5, dioConfigs[dioNum]);
+    state = this->setDioFunction(dioNum + 5, RADIOLIB_LR2021_DIO_FUNCTION_RF_SWITCH, pull);
+    RADIOLIB_ASSERT(state);
+
+    state = this->setDioRfSwitchConfig(dioNum + 5, dioConfigs[dioNum]);
+    RADIOLIB_ASSERT(state);
   }
 
-  // also call the Module::setRfSwitchTable to cache the RF switch table
-  // we may need to re-apply it after modem switch
-  this->mod->setRfSwitchTable(pins, table);
+  return(state);
 }
 
 int16_t LR2021::forceLDRO(bool enable) {
@@ -269,55 +281,60 @@ int16_t LR2021::setBandwidth(uint32_t bw) {
 
   // check allowed bandwidth values
   switch(bw)  {
-    case(7800):
+    case(7800): // approximate
+    case(7812): // not exact, but the closest match for integer division
       this->bandwidth = RADIOLIB_LR2021_LORA_BW_8;
       break;
-    case(10400):
+    case(10400): // approximate
+    case(10417): // not exact, but the closest match for integer division
       this->bandwidth = RADIOLIB_LR2021_LORA_BW_10;
       break;
-    case(15600):
+    case(15600): // approximate
+    case(15625): // exact
       this->bandwidth = RADIOLIB_LR2021_LORA_BW_16;
       break;
-    case(20800):
+    case(20800): // approximate
+    case(20835): // exact
       this->bandwidth = RADIOLIB_LR2021_LORA_BW_21;
       break;
-    case(31250):
+    case(31250): // exact
       this->bandwidth = RADIOLIB_LR2021_LORA_BW_31;
       break;
-    case(41670):
+    case(41670): // exact
       this->bandwidth = RADIOLIB_LR2021_LORA_BW_41;
       break;
-    case(62500):
+    case(62500): // exact
       this->bandwidth = RADIOLIB_LR2021_LORA_BW_62;
       break;
-    case(83340):
+    case(83340): // exact
       this->bandwidth = RADIOLIB_LR2021_LORA_BW_83;
       break;
-    case(RADIOLIB_UNIT_KILO(101)):
+    case(101562): // not exact, but the closest match for integer division
+    case(RADIOLIB_UNIT_KILO(101)): // approximate
       this->bandwidth = RADIOLIB_LR2021_LORA_BW_101;
       break;
-    case(203125):
-    case(RADIOLIB_UNIT_KILO(203)):
+    case(203125): // exact
+    case(RADIOLIB_UNIT_KILO(203)): // approximate
       this->bandwidth = RADIOLIB_LR2021_LORA_BW_203;
       break;
-    case(RADIOLIB_UNIT_KILO(125)):
+    case(RADIOLIB_UNIT_KILO(125)): // exact
       this->bandwidth = RADIOLIB_LR2021_LORA_BW_125;
       break;
-    case(RADIOLIB_UNIT_KILO(250)):
+    case(RADIOLIB_UNIT_KILO(250)): // exact
       this->bandwidth = RADIOLIB_LR2021_LORA_BW_250;
       break;
-    case(406250):
-    case(RADIOLIB_UNIT_KILO(406)):
+    case(406250): // exact
+    case(RADIOLIB_UNIT_KILO(406)): // approximate
       this->bandwidth = RADIOLIB_LR2021_LORA_BW_406;
       break;
-    case(RADIOLIB_UNIT_KILO(500)):
+    case(RADIOLIB_UNIT_KILO(500)): // exact
       this->bandwidth = RADIOLIB_LR2021_LORA_BW_500;
       break;
-    case(812500):
-    case(RADIOLIB_UNIT_KILO(812)):
+    case(812500): // exact
+    case(RADIOLIB_UNIT_KILO(812)): // approximate
       this->bandwidth = RADIOLIB_LR2021_LORA_BW_812;
       break;
-    case(RADIOLIB_UNIT_KILO(1000)):
+    case(RADIOLIB_UNIT_KILO(1000)): // exact
       this->bandwidth = RADIOLIB_LR2021_LORA_BW_1000;
       break;
     default:
@@ -416,39 +433,39 @@ int16_t LR2021::setSyncWord(uint8_t syncWord) {
   return(setLoRaSyncword(syncWord));
 }
 
-int16_t LR2021::setPreambleLength(size_t preambleLength, size_t preambleDetLength) {
+int16_t LR2021::setPreambleLength(size_t len, uint32_t detLen) {
   // check active modem
   uint8_t type = RADIOLIB_LR2021_PACKET_TYPE_NONE;
   int16_t state = getPacketType(&type);
   RADIOLIB_ASSERT(state);
   if(type == RADIOLIB_LR2021_PACKET_TYPE_LORA) {
-    this->preambleLengthLoRa = preambleLength;
+    this->preambleLengthLoRa = len;
     return(setLoRaPacketParams(this->preambleLengthLoRa, this->headerType, 
       (this->headerType == RADIOLIB_LRXXXX_LORA_HEADER_IMPLICIT) ? this->implicitLen : RADIOLIB_LR2021_MAX_PACKET_LENGTH, this->crcTypeLoRa, (uint8_t)this->invertIQEnabled));
   
   } else if(type == RADIOLIB_LR2021_PACKET_TYPE_GFSK) {
-    this->preambleLengthGFSK = preambleLength;
-    this->preambleDetLength = preambleDetLength;
-    if(preambleDetLength == 0xFFFFFFFF) {
-      this->preambleDetLength = (preambleLength / 8) << 3;
+    this->preambleLengthGFSK = len;
+    this->preambleDetLength = detLen;
+    if(detLen == 0xFFFFFFFFUL) {
+      this->preambleDetLength = (len / 8) << 3;
     }
     return(setGfskPacketParams(this->preambleLengthGFSK, this->preambleDetLength, false, false, this->addrComp, this->packetType, 
       (this->packetType == RADIOLIB_LR2021_GFSK_OOK_PACKET_FORMAT_FIXED) ? this->implicitLen : RADIOLIB_LR2021_MAX_PACKET_LENGTH, this->crcTypeGFSK, this->whitening));
   
   } else if(type == RADIOLIB_LR2021_PACKET_TYPE_OOK) {
-    this->preambleLengthGFSK = preambleLength;
-    this->preambleDetLength = preambleDetLength;
-    if(preambleDetLength == 0xFFFFFFFF) {
-      this->preambleDetLength = (preambleLength / 8) << 3;
+    this->preambleLengthGFSK = len;
+    this->preambleDetLength = detLen;
+    if(detLen == 0xFFFFFFFFUL) {
+      this->preambleDetLength = (len / 8) << 3;
     }
     return(setOokPacketParams(this->preambleLengthGFSK, this->addrComp, this->packetType, 
       (this->packetType == RADIOLIB_LR2021_GFSK_OOK_PACKET_FORMAT_FIXED) ? this->implicitLen : RADIOLIB_LR2021_MAX_PACKET_LENGTH, this->crcTypeGFSK, this->whitening));
     
   } else if(type == RADIOLIB_LR2021_PACKET_TYPE_FLRC) {
-    if((preambleLength % 4) != 0) {
+    if((len % 4) != 0) {
       return(RADIOLIB_ERR_INVALID_PREAMBLE_LENGTH);
     }
-    this->preambleLengthGFSK = (preambleLength / 4) - 1;
+    this->preambleLengthGFSK = (len / 4) - 1;
     return(setFlrcPacketParams(this->preambleLengthGFSK, this->syncWordLength, 1, 0x01, this->packetType == RADIOLIB_LR2021_GFSK_OOK_PACKET_FORMAT_FIXED, this->crcLenGFSK, 
       (this->packetType == RADIOLIB_LR2021_GFSK_OOK_PACKET_FORMAT_FIXED) ? this->implicitLen : RADIOLIB_LR2021_MAX_PACKET_LENGTH));
 
@@ -901,6 +918,9 @@ int16_t LR2021::checkDataRate(DataRate_t dr, ModemType_t modem) {
     RADIOLIB_CHECK_RANGE(dr.lora.spreadingFactor, 5, 12, RADIOLIB_ERR_INVALID_SPREADING_FACTOR);
     RADIOLIB_CHECK_RANGE(dr.lora.bandwidth, 31250, RADIOLIB_UNIT_KILO(500), RADIOLIB_ERR_INVALID_BANDWIDTH);
     RADIOLIB_CHECK_RANGE(dr.lora.codingRate, 4, 8, RADIOLIB_ERR_INVALID_CODING_RATE);
+    if(dr.lora.longInterleave && (dr.lora.codingRate == 7)) {
+      return(RADIOLIB_ERR_INVALID_CODING_RATE);
+    }
     return(RADIOLIB_ERR_NONE);
   
   }

@@ -182,6 +182,9 @@ int16_t SX126x::reset(bool verify) {
   this->mod->hal->delay(1);
   this->mod->hal->digitalWrite(this->mod->getRst(), this->mod->hal->GpioLevelHigh);
 
+  // reset current frequency - this will force the next frequency configuration to redo calibration
+  this->freqHz = 0;
+
   // return immediately when verification is disabled
   if(!verify) {
     return(RADIOLIB_ERR_NONE);
@@ -452,6 +455,12 @@ int16_t SX126x::finishReceive() {
   // set mode to standby to disable RF switch
   int16_t state = standby();
   RADIOLIB_ASSERT(state);
+
+  // clear the FIFO by reading out the remaining data and throwing it away
+  size_t count = this->getPacketLength(true);
+  if(count) {
+    readBuffer(NULL, count, 0);
+  }
 
   // try to fix timeout error in implicit header mode
   // check for modem type and header mode is done in fixImplicitTimeout()
@@ -800,7 +809,8 @@ RadioLibTime_t SX126x::getTimeOnAir(size_t len) {
     packetConfig.fsk.crcLength = 0;
 
   } else {
-    return(RADIOLIB_ERR_WRONG_MODEM);
+    RADIOLIB_DEBUG_BASIC_PRINTLN("Called getTimeOnAir() for invalid modem (%02x)!", type);
+    return(0);
   
   }
 

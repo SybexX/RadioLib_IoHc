@@ -440,10 +440,12 @@ int16_t CC1101::readData(uint8_t* data, size_t len) {
 }
 
 int16_t CC1101::finishReceive() {
-  // go to standby and flush the FIFO
+  // go to standby
   int16_t state = standby();
-  SPIsendCommand(RADIOLIB_CC1101_CMD_FLUSH_RX);
   RADIOLIB_ASSERT(state);
+
+  // flush the FIFO
+  SPIsendCommand(RADIOLIB_CC1101_CMD_FLUSH_RX);
 
   // reset GDO0 back to high-Z
   return(SPIsetRegValue(RADIOLIB_CC1101_REG_IOCFG0, RADIOLIB_CC1101_GDOX_HIGH_Z, 5, 0));
@@ -680,7 +682,7 @@ int16_t CC1101::setSyncWord(uint8_t syncH, uint8_t syncL, uint8_t maxErrBits, bo
   return(setSyncWord(syncWord, sizeof(syncWord), maxErrBits, requireCarrierSense, repeatSync));
 }
 
-int16_t CC1101::setPreambleLength(size_t preambleLength, size_t qualityThreshold) {
+int16_t CC1101::setPreambleLength(size_t preambleLength, uint32_t qualityThreshold) {
   // check allowed values
   uint8_t value;
   switch(preambleLength) {
@@ -953,14 +955,6 @@ int16_t CC1101::setEncoding(uint8_t encoding) {
     default:
       return(RADIOLIB_ERR_INVALID_ENCODING);
   }
-}
-
-void CC1101::setRfSwitchPins(uint32_t rxEn, uint32_t txEn) {
-  this->mod->setRfSwitchPins(rxEn, txEn);
-}
-
-void CC1101::setRfSwitchTable(const uint32_t (&pins)[Module::RFSWITCH_MAX_PINS], const Module::RfSwitchMode_t table[]) {
-  this->mod->setRfSwitchTable(pins, table);
 }
 
 uint8_t CC1101::randomByte() {

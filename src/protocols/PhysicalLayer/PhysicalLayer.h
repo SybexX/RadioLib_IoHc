@@ -38,6 +38,9 @@ struct LoRaRate_t {
 
   /*! \brief LoRa coding rate denominator */
   uint8_t codingRate;
+
+  /*! \brief Whether to use the long interleaver (CR /5, /6 and /8 only) */
+  bool longInterleave;
 };
 
 /*!
@@ -558,7 +561,8 @@ class PhysicalLayer {
     virtual int16_t finishTransmit();
 
     /*!
-      \brief Clean up after reception is done.
+      \brief Clean up after reception is done. Calling this method will clear all interrupts, 
+      dump any remaining packet data from FIFO and set radio mode to standby.
       \returns \ref status_codes
     */
     virtual int16_t finishReceive();
@@ -728,7 +732,7 @@ class PhysicalLayer {
       \param detLen Minimum detected preamble length during reception. Allowed values depend on the module used.
       \returns \ref status_codes
     */
-    virtual int16_t setPreambleLength(size_t len, size_t detLen = 0xFFFFFFFF);
+    virtual int16_t setPreambleLength(size_t len, uint32_t detLen = 0xFFFFFFFFUL);
     
     /*!
       \brief Set data rate. Must be implemented in module class if the module supports it.
@@ -1075,6 +1079,12 @@ class PhysicalLayer {
     */
     int16_t calculateRxDutyCycle(size_t txPreLen, size_t rxPreLen, uint16_t minSymbols, DataRate_t* dr, uint32_t* wakePeriod, uint32_t* sleepPeriod);
 
+    /*! \copydoc Module::setRfSwitchPins */
+    void setRfSwitchPins(uint32_t rxEn, uint32_t txEn);
+
+    /*! \copydoc Module::setRfSwitchTable */
+    void setRfSwitchTable(const uint32_t (&pins)[Module::RFSWITCH_MAX_PINS], const Module::RfSwitchMode_t table[]);
+
     /*!
       \brief Get the minimum output power supported by the radio.
       This includes any previously configured PA offset.
@@ -1120,8 +1130,8 @@ class PhysicalLayer {
 
     #if !RADIOLIB_EXCLUDE_DIRECT_RECEIVE
     uint8_t bufferBitPos = 0;
-    uint8_t bufferWritePos = 0;
-    uint8_t bufferReadPos = 0;
+    size_t bufferWritePos = 0;
+    size_t bufferReadPos = 0;
     uint8_t buffer[RADIOLIB_STATIC_ARRAY_SIZE] = { 0 };
     uint32_t syncBuffer = 0;
     uint32_t directSyncWord = 0;

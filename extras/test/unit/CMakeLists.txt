@@ -16,6 +16,16 @@ file(GLOB_RECURSE TEST_SOURCES
   "tests/TestPhyComplete.cpp"
   "tests/TestCrypto.cpp"
   "tests/TestReedSolomon.cpp"
+  "tests/TestCRC.cpp"
+  "tests/TestUtils.cpp"
+  "tests/TestConvCode.cpp"
+  "tests/TestBCH.cpp"
+  "tests/TestPrint.cpp"
+  "tests/TestMorse.cpp"
+  "tests/TestPager.cpp"
+  "tests/TestLoRaWANHelpers.cpp"
+  "tests/TestAX25Frame.cpp"
+  "tests/TestADSB.cpp"
 )
 
 # create the executable
@@ -35,3 +45,6 @@ target_compile_options(RadioLib PRIVATE ${BUILD_FLAGS})
 
 # enable GodMode to access the private/protected members
 target_compile_definitions(RadioLib PUBLIC -DRADIOLIB_GODMODE=1)
+
+# enable basic debug, so that rlb_hexdump() and rlb_printf() are compiled in and can be unit tested
+target_compile_definitions(RadioLib PUBLIC -DRADIOLIB_DEBUG_BASIC=1)

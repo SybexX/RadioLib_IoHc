@@ -650,7 +650,7 @@ class SX128x: public PhysicalLayer {
       \param detLen Not supported by SX128x.
       \returns \ref status_codes
     */
-    int16_t setPreambleLength(size_t len, size_t detLen = 0xFFFFFFFF) override;
+    int16_t setPreambleLength(size_t len, uint32_t detLen = 0xFFFFFFFFUL) override;
 
     /*!
       \brief Check the data rate can be configured by this module.
@@ -843,12 +843,6 @@ class SX128x: public PhysicalLayer {
       \returns \ref status_codes
     */
     int16_t setEncoding(uint8_t encoding) override;
-
-    /*! \copydoc Module::setRfSwitchPins */
-    void setRfSwitchPins(uint32_t rxEn, uint32_t txEn);
-
-    /*! \copydoc Module::setRfSwitchTable */
-    void setRfSwitchTable(const uint32_t (&pins)[Module::RFSWITCH_MAX_PINS], const Module::RfSwitchMode_t table[]);
 
     /*!
       \brief Set standby mode to be used. XOSC standby uses more power, but allows faster switching

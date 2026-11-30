@@ -265,10 +265,7 @@ class LR11x0: public LRxxxx {
     */
     int16_t readData(uint8_t* data, size_t len) override;
 
-    /*!
-      \brief Clean up after reception is done.
-      \returns \ref status_codes
-    */
+    /*! \copydoc PhysicalLayer::finishReceive */
     int16_t finishReceive() override;
     
     /*!
@@ -449,7 +446,7 @@ class LR11x0: public LRxxxx {
       Defaults to largest supported value corresponding to 'len'.
       \returns \ref status_codes
     */
-    int16_t setPreambleLength(size_t len, size_t detLen = 0xFFFFFFFF) override;
+    int16_t setPreambleLength(size_t len, uint32_t detLen = 0xFFFFFFFFUL) override;
 
     /*!
       \brief Sets TCXO (Temperature Compensated Crystal Oscillator) configuration.
@@ -619,8 +616,6 @@ class LR11x0: public LRxxxx {
     */
     int16_t setOutputPower(int8_t power, uint8_t paSel, uint8_t regPaSupply, uint8_t paDutyCycle, uint8_t paHpSel, uint8_t rampTime);
 
-    /*! \copydoc Module::setRfSwitchTable */
-    void setRfSwitchTable(const uint32_t (&pins)[Module::RFSWITCH_MAX_PINS], const Module::RfSwitchMode_t table[]);
 
     /*!
       \brief Set standby mode to be used. XOSC standby uses more power, but allows faster switching
@@ -996,7 +991,6 @@ class LR11x0: public LRxxxx {
     int16_t bootEraseFlash(void);
     int16_t bootWriteFlashEncrypted(uint32_t offset, const uint32_t* data, size_t len, bool nonvolatile);
     int16_t bootGetHash(uint8_t hash[RADIOLIB_LR11X0_HASH_LEN]);
-    int16_t bootReboot(bool stay);
     int16_t bootGetPin(uint8_t* pin);
     int16_t bootGetChipEui(uint8_t* eui);
     int16_t bootGetJoinEui(uint8_t* eui);
@@ -1017,12 +1011,16 @@ class LR11x0: public LRxxxx {
     uint8_t wifiScanMode = 0;
     bool gnss = false;
     bool standbyXOSC = false;
+
     int16_t modSetup(uint8_t modem);
     bool findChip(uint8_t ver);
     int16_t config(uint8_t modem);
     int16_t setPacketMode(uint8_t mode, uint8_t len);
     int16_t startCad(uint8_t symbolNum, uint8_t detPeak, uint8_t detMin, uint8_t exitMode, RadioLibTime_t timeout);
     int16_t setHeaderType(uint8_t hdrType, size_t len = 0xFF);
+
+    // applies RF switch configuration which was previously set via Module::setRfSwitchTable
+    int16_t applyRfSwitchTable(void);
 
     // common methods to avoid some copy-paste
     int16_t bleBeaconCommon(uint16_t cmd, uint8_t chan, const uint8_t* payload, size_t len);

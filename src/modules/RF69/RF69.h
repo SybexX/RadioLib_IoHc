@@ -792,7 +792,7 @@ class RF69: public PhysicalLayer {
       \param detLen Unsupported by RF69.
       \returns \ref status_codes
     */
-    int16_t setPreambleLength(size_t len, size_t detLen = 0xFFFFFFFF) override;
+    int16_t setPreambleLength(size_t len, uint32_t detLen = 0xFFFFFFFFUL) override;
 
     /*!
       \brief Sets node address. Calling this method will also enable address filtering for node address only.
@@ -957,12 +957,6 @@ class RF69: public PhysicalLayer {
     */
     int16_t setRSSIThreshold(float dbm);
 
-    /*! \copydoc Module::setRfSwitchPins */
-    void setRfSwitchPins(uint32_t rxEn, uint32_t txEn);
-
-    /*! \copydoc Module::setRfSwitchTable */
-    void setRfSwitchTable(const uint32_t (&pins)[Module::RFSWITCH_MAX_PINS], const Module::RfSwitchMode_t table[]);
-
     /*!
       \brief Get one truly random byte from RSSI noise.
       \returns TRNG byte.
@@ -974,6 +968,9 @@ class RF69: public PhysicalLayer {
       \returns Version register contents or \ref status_codes
    */
     int16_t getChipVersion();
+    
+    /*! \copydoc PhysicalLayer::clearTxBuffer */
+    int16_t clearTxBuffer() override;
 
     #if !RADIOLIB_EXCLUDE_DIRECT_RECEIVE
     /*!

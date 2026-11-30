@@ -448,22 +448,22 @@ int16_t Si443x::setSyncWord(uint8_t* syncWord, size_t len) {
   return(state);
 }
 
-int16_t Si443x::setPreambleLength(size_t preambleLength, size_t preambleDetLength) {
+int16_t Si443x::setPreambleLength(size_t len, uint32_t detLen) {
   // Si443x configures preamble length in 4-bit nibbles
-  if(preambleLength % 4 != 0 || preambleDetLength % 4 != 0) {
+  if(len % 4 != 0 || detLen % 4 != 0) {
     return(RADIOLIB_ERR_INVALID_PREAMBLE_LENGTH);
   }
 
   // set default preamble length
-  uint8_t preLenNibbles = preambleLength / 4;
+  uint8_t preLenNibbles = len / 4;
   int16_t state = this->mod->SPIsetRegValue(RADIOLIB_SI443X_REG_PREAMBLE_LENGTH, preLenNibbles);
   RADIOLIB_ASSERT(state);
 
-  if(preambleDetLength == 0xFFFFFFFF) {
+  if(detLen == 0xFFFFFFFFUL) {
     // set default preamble detection threshold to 5/8 of preamble length (in units of 4 bits)
-    preambleDetLength = 5*preLenNibbles / 8;
+    detLen = 5*preLenNibbles / 8;
   }
-  return(this->mod->SPIsetRegValue(RADIOLIB_SI443X_REG_PREAMBLE_DET_CONTROL, preambleDetLength << 3, 7, 3));
+  return(this->mod->SPIsetRegValue(RADIOLIB_SI443X_REG_PREAMBLE_DET_CONTROL, detLen << 3, 7, 3));
 }
 
 size_t Si443x::getPacketLength(bool update) {
@@ -473,6 +473,12 @@ size_t Si443x::getPacketLength(bool update) {
     } else {
       this->packetLength = this->mod->SPIreadRegister(RADIOLIB_SI443X_REG_RECEIVED_PACKET_LENGTH);
     }
+
+    // clamp to the maximum allowed packet length
+    if(this->packetLength > RADIOLIB_SI443X_MAX_PACKET_LENGTH) {
+      this->packetLength = RADIOLIB_SI443X_MAX_PACKET_LENGTH;
+    }
+
     this->packetLengthQueried = true;
   }
 
@@ -512,14 +518,6 @@ int16_t Si443x::setDataShaping(uint8_t sh) {
     default:
       return(RADIOLIB_ERR_INVALID_ENCODING);
   }
-}
-
-void Si443x::setRfSwitchPins(uint32_t rxEn, uint32_t txEn) {
-  this->mod->setRfSwitchPins(rxEn, txEn);
-}
-
-void Si443x::setRfSwitchTable(const uint32_t (&pins)[Module::RFSWITCH_MAX_PINS], const Module::RfSwitchMode_t table[]) {
-  this->mod->setRfSwitchTable(pins, table);
 }
 
 uint8_t Si443x::randomByte() {

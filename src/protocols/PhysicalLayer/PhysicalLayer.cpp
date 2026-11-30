@@ -90,6 +90,16 @@ int16_t PhysicalLayer::receive(String& str, size_t len, RadioLibTime_t timeout) 
     // read the number of actually received bytes (for unknown packets)
     if(len == 0) {
       length = getPacketLength(false);
+
+      // check maximum allowed packet length
+      if(length > this->maxPacketLength) {
+        length = this->maxPacketLength;
+      }
+      #if RADIOLIB_STATIC_ONLY
+      if(length > RADIOLIB_STATIC_ARRAY_SIZE) {
+        length = RADIOLIB_STATIC_ARRAY_SIZE;
+      }
+      #endif
     }
 
     // add null terminator
@@ -195,6 +205,16 @@ int16_t PhysicalLayer::readData(String& str, size_t len) {
 
   // read the number of actually received bytes
   size_t length = getPacketLength();
+
+  // check maximum allowed packet length
+  if(length > this->maxPacketLength) {
+    length = this->maxPacketLength;
+  }
+  #if RADIOLIB_STATIC_ONLY
+  if(length > RADIOLIB_STATIC_ARRAY_SIZE) {
+    length = RADIOLIB_STATIC_ARRAY_SIZE;
+  }
+  #endif
 
   if((len < length) && (len != 0)) {
     // user requested less bytes than were received, this is allowed (but frowned upon)
@@ -313,7 +333,7 @@ int16_t PhysicalLayer::setSyncWord(uint8_t* sync, size_t len) {
   return(RADIOLIB_ERR_UNSUPPORTED);
 }
 
-int16_t PhysicalLayer::setPreambleLength(size_t len, size_t detLen) {
+int16_t PhysicalLayer::setPreambleLength(size_t len, uint32_t detLen) {
   (void)len;
   (void)detLen;
   return(RADIOLIB_ERR_UNSUPPORTED);
@@ -356,7 +376,7 @@ int16_t PhysicalLayer::setDataRate(DataRate_t dr, ModemType_t modem) {
     RADIOLIB_ASSERT(state);
 
     // set the coding rate
-    state = this->setCodingRate(dr.lora.codingRate);
+    state = this->setCodingRate(dr.lora.codingRate, dr.lora.longInterleave);
   
   } else if(modem == RADIOLIB_MODEM_LRFHSS) {
     // set the basic config
@@ -603,8 +623,17 @@ uint8_t PhysicalLayer::read(bool drop) {
   if(drop) {
     dropSync();
   }
-  this->bufferWritePos--;
-  return(this->buffer[this->bufferReadPos++]);
+  if(this->bufferWritePos > 0) {
+    this->bufferWritePos--;
+  }
+  uint8_t byte = this->buffer[this->bufferReadPos];
+
+  // wrap the read index so it stays in bounds for any configured buffer size
+  this->bufferReadPos++;
+  if(this->bufferReadPos >= RADIOLIB_STATIC_ARRAY_SIZE) {
+    this->bufferReadPos = 0;
+  }
+  return(byte);
 }
 
 int16_t PhysicalLayer::setDirectSyncWord(uint32_t syncWord, uint8_t len) {
@@ -652,7 +681,11 @@ void PhysicalLayer::updateDirectBuffer(uint8_t bit) {
       this->buffer[this->bufferWritePos] = rlb_reflect(this->buffer[this->bufferWritePos], 8);
       RADIOLIB_DEBUG_PROTOCOL_PRINTLN("R\t%X", this->buffer[this->bufferWritePos]);
 
+      // wrap the write index so it stays in bounds for any configured buffer size
       this->bufferWritePos++;
+      if(this->bufferWritePos >= RADIOLIB_STATIC_ARRAY_SIZE) {
+        this->bufferWritePos = 0;
+      }
       this->bufferBitPos = 0;
     }
   }
@@ -758,9 +791,9 @@ int16_t PhysicalLayer::calculateRxDutyCycle(size_t txPreLen, size_t rxPreLen, ui
   // so we must be awake for at least that long before the sender stops transmitting.
   uint16_t sleepSymbols = senderPreambleLength - 2 * minSymbols;
 
-  uint32_t symbolLength = ((uint32_t)(10 * 1000) << dr->lora.spreadingFactor) / (10 * dr->lora.bandwidth);
-  *sleepPeriod = symbolLength * sleepSymbols;
-  RADIOLIB_DEBUG_BASIC_PRINTLN("Auto sleep period: %lu", (long unsigned int)*sleepPeriod);
+  uint32_t symbolLength_us = (RADIOLIB_UNIT_MEGA(1) << dr->lora.spreadingFactor) / dr->lora.bandwidth;
+  *sleepPeriod = symbolLength_us * sleepSymbols;
+  RADIOLIB_DEBUG_BASIC_PRINTLN("Auto sleep period: %lu us", (long unsigned int)*sleepPeriod);
 
   // when the unit detects a preamble, it starts a timer that will timeout if it doesn't receive a header in time.
   // the duration is sleepPeriod + 2 * wakePeriod.
@@ -769,11 +802,21 @@ int16_t PhysicalLayer::calculateRxDutyCycle(size_t txPreLen, size_t rxPreLen, ui
   // So we must satisfy: wakePeriod > (preamblePeriod - (sleepPeriod - 1000)) / 2. (A)
   // we also need to ensure the unit is awake to see at least minSymbols. (B)
   *wakePeriod = RADIOLIB_MAX(
-    (symbolLength * (senderPreambleLength + 1) - (*sleepPeriod - 1000)) / 2, // (A)
-    symbolLength * (minSymbols + 1)); //(B)
-  RADIOLIB_DEBUG_BASIC_PRINTLN("Auto wake period: %lu", (long unsigned int)*wakePeriod);
+    (symbolLength_us * (senderPreambleLength + 1) - (*sleepPeriod - 1000)) / 2, // (A)
+    symbolLength_us * (minSymbols + 1)); //(B)
+  RADIOLIB_DEBUG_BASIC_PRINTLN("Auto wake period: %lu us", (long unsigned int)*wakePeriod);
 
   return(RADIOLIB_ERR_NONE);
+}
+
+void PhysicalLayer::setRfSwitchPins(uint32_t rxEn, uint32_t txEn) {
+  Module* mod = getMod();
+  mod->setRfSwitchPins(rxEn, txEn);
+}
+
+void PhysicalLayer::setRfSwitchTable(const uint32_t (&pins)[Module::RFSWITCH_MAX_PINS], const Module::RfSwitchMode_t table[]) {
+  Module* mod = getMod();
+  mod->setRfSwitchTable(pins, table);
 }
 
 int16_t PhysicalLayer::setOutputPowerOffset(int8_t offset) {

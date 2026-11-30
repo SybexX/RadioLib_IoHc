@@ -70,7 +70,8 @@ RadioLibTime_t LRxxxx::getToA(size_t len, ModemType_t modem) {
     }
 
     default:
-      return(RADIOLIB_ERR_WRONG_MODEM);
+      RADIOLIB_DEBUG_BASIC_PRINTLN("Called getTimeOnAir() for invalid modem (%02x)!", modem);
+      return(0);
   }
 
   return(this->calculateTimeOnAir(modem, dr, pc, packetLen));
@@ -93,6 +94,9 @@ int16_t LRxxxx::reset() {
 
   // the typical transition duration should be 273 ms
   this->mod->hal->delay(300);
+
+  // reset current frequency - this will force the next frequency configuration to redo calibration
+  this->freqHz = 0;
   
   // wait for BUSY to go low
   RadioLibTime_t start = this->mod->hal->millis();

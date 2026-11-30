@@ -420,15 +420,22 @@ int16_t LR2021::sleep(bool retainConfig, uint32_t sleepTime) {
 size_t LR2021::getPacketLength(bool update) {
   (void)update;
 
-  // in implicit mode, return the cached value
+  // in implicit or fixed packet length mode, return the cached value
   uint8_t type = RADIOLIB_LR2021_PACKET_TYPE_NONE;
   (void)getPacketType(&type);
-  if((type == RADIOLIB_LR2021_PACKET_TYPE_LORA) && (this->headerType == RADIOLIB_LRXXXX_LORA_HEADER_IMPLICIT)) {
+  if(((type == RADIOLIB_LR2021_PACKET_TYPE_LORA) && (this->headerType == RADIOLIB_LRXXXX_LORA_HEADER_IMPLICIT)) ||
+     ((type == RADIOLIB_LR2021_PACKET_TYPE_GFSK) && (this->headerType == RADIOLIB_LR2021_GFSK_OOK_PACKET_FORMAT_FIXED))) {
     return(this->implicitLen);
   }
 
   uint16_t len = 0;
   (void)getRxPktLength(&len);
+
+  // clamp length to the module maximum
+  if(len > RADIOLIB_LR2021_MAX_PACKET_LENGTH) {
+    len = RADIOLIB_LR2021_MAX_PACKET_LENGTH;
+  }
+
   return((size_t)len);
 }
 
@@ -535,10 +542,6 @@ int16_t LR2021::readData(uint8_t* data, size_t len) {
   state = readRadioRxFifo(data, length);
   RADIOLIB_ASSERT(state);
 
-  // clear the Rx buffer
-  state = clearRxFifo();
-  RADIOLIB_ASSERT(state);
-
   // clear interrupt flags
   state = clearIrqState(RADIOLIB_LR2021_IRQ_ALL);
 
@@ -551,6 +554,10 @@ int16_t LR2021::readData(uint8_t* data, size_t len) {
 int16_t LR2021::finishReceive() {
   // set mode to standby to disable RF switch
   int16_t state = standby();
+  RADIOLIB_ASSERT(state);
+
+  // clear the Rx buffer
+  state = clearRxFifo();
   RADIOLIB_ASSERT(state);
 
   // clear interrupt flags
@@ -702,15 +709,11 @@ int16_t LR2021::modSetup(uint32_t freq, uint8_t modem) {
   state = config(modem);
   RADIOLIB_ASSERT(state);
 
-  // restore RF switch configuration, if it exists
-  uint32_t pins[Module::RFSWITCH_MAX_PINS];
-  const Module::RfSwitchMode_t* table = nullptr;
-  this->mod->getRfSwitchTable(pins, &table);
-  if(table != nullptr) {
-    this->setRfSwitchTable(pins, table);
-  }
-
   state = setFrequency(freq);
+  RADIOLIB_ASSERT(state);
+
+  // restore RF switch configuration
+  state = applyRfSwitchTable();
   return(state);
 }
 
@@ -862,7 +865,9 @@ void LR2021::updatePowerLimits(bool highFreq) {
 RadioLibTime_t LR2021::getTimeOnAir(size_t len) {
   uint8_t type = RADIOLIB_LR2021_PACKET_TYPE_NONE;
   int16_t state = getPacketType(&type);
-  RADIOLIB_ASSERT(state);
+  if(state != RADIOLIB_ERR_NONE) {
+    return(0);
+  }
 
   switch(type) {
     // basic modems are supported by the LRxxxx base class
@@ -900,7 +905,7 @@ RadioLibTime_t LR2021::getTimeOnAir(size_t len) {
       n_coded_bits = n_coded_bits_flt + 0.5f;
 
       // now calculate the real time on air
-      return((float)(n_uncoded_bits + n_coded_bits) / (float)(this->bitRate));
+      return(((float)(n_uncoded_bits + n_coded_bits) / (float)(this->bitRate)) * 1000000UL);
     } 
   }
 

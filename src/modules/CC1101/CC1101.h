@@ -712,10 +712,7 @@ class CC1101: public PhysicalLayer {
     */
     int16_t readData(uint8_t* data, size_t len) override;
 
-    /*!
-      \brief Clean up after reception is done.
-      \returns \ref status_codes
-    */
+    /*! \copydoc PhysicalLayer::finishReceive */
     int16_t finishReceive() override;
 
     // configuration methods
@@ -816,7 +813,7 @@ class CC1101: public PhysicalLayer {
       \param qualityThreshold Preamble quality threshold (PQT) to set. Defaults to preambleLength - 1.
       \returns \ref status_codes
     */
-    int16_t setPreambleLength(size_t preambleLength, size_t qualityThreshold = 0xFFFFFFFF) override;
+    int16_t setPreambleLength(size_t preambleLength, uint32_t qualityThreshold = 0xFFFFFFFFUL) override;
 
     /*!
       \brief Enables/disables automatic switch to reception after transmission. Uses the TXOFF_RX mode of CC1101
@@ -935,12 +932,6 @@ class CC1101: public PhysicalLayer {
       \returns \ref status_codes
     */
     int16_t setEncoding(uint8_t encoding) override;
-
-    /*! \copydoc Module::setRfSwitchPins */
-    void setRfSwitchPins(uint32_t rxEn, uint32_t txEn);
-
-    /*! \copydoc Module::setRfSwitchTable */
-    void setRfSwitchTable(const uint32_t (&pins)[Module::RFSWITCH_MAX_PINS], const Module::RfSwitchMode_t table[]);
 
     /*!
       \brief Get one truly random byte from RSSI noise.

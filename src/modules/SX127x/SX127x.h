@@ -888,7 +888,7 @@ class SX127x: public PhysicalLayer {
       \param detLen Not supported by SX127x.
       \returns \ref status_codes
     */
-    int16_t setPreambleLength(size_t len, size_t detLen = 0xFFFFFFFF) override;
+    int16_t setPreambleLength(size_t len, uint32_t detLen = 0xFFFFFFFFUL) override;
 
     /*!
       \brief Invert FSK preamble polarity. The default (non-inverted) is 0x55, the inverted is 0xAA.
@@ -1161,12 +1161,6 @@ class SX127x: public PhysicalLayer {
     */
     int8_t getTempRaw();
 
-    /*! \copydoc Module::setRfSwitchPins */
-    void setRfSwitchPins(uint32_t rxEn, uint32_t txEn);
-
-    /*! \copydoc Module::setRfSwitchTable */
-    void setRfSwitchTable(const uint32_t (&pins)[Module::RFSWITCH_MAX_PINS], const Module::RfSwitchMode_t table[]);
-
     /*!
       \brief Get one truly random byte from RSSI noise.
       \returns TRNG byte.
@@ -1326,7 +1320,6 @@ class SX127x: public PhysicalLayer {
     bool findChip(const uint8_t* vers, uint8_t num);
     int16_t setMode(uint8_t mode);
     int16_t setActiveModem(uint8_t modem);
-    void clearFIFO(size_t count); // used mostly to clear remaining bytes in FIFO after a packet read
     int16_t setRxBw(uint32_t rxBw, bool afc);
 
     virtual void errataFix(bool rx); // should be implemented in derived class

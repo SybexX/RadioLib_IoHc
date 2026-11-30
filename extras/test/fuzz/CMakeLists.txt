@@ -12,6 +12,14 @@ file(GLOB_RECURSE TEST_SOURCES
   "tests/FuzzMain.cpp"
   "tests/FuzzLoRaWAN.cpp"
   "tests/FuzzPager.cpp"
+  "tests/FuzzUtils.cpp"
+  "tests/FuzzCrypto.cpp"
+  "tests/FuzzCoding.cpp"
+  "tests/FuzzStrings.cpp"
+  "tests/FuzzSSDV.cpp"
+  "tests/FuzzADSB.cpp"
+  "tests/FuzzAX25.cpp"
+  "tests/FuzzAPRS.cpp"
 )
 
 # create the executable

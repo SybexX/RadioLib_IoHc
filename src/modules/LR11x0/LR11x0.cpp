@@ -462,10 +462,6 @@ int16_t LR11x0::readData(uint8_t* data, size_t len) {
   state = readBuffer8(data, length, offset);
   RADIOLIB_ASSERT(state);
 
-  // clear the Rx buffer
-  state = clearRxBuffer();
-  RADIOLIB_ASSERT(state);
-
   // clear interrupt flags
   state = clearIrqState(RADIOLIB_LR11X0_IRQ_ALL);
 
@@ -478,6 +474,10 @@ int16_t LR11x0::readData(uint8_t* data, size_t len) {
 int16_t LR11x0::finishReceive() {
   // set mode to standby to disable RF switch
   int16_t state = standby();
+  RADIOLIB_ASSERT(state);
+
+  // clear the Rx buffer
+  state = clearRxBuffer();
   RADIOLIB_ASSERT(state);
 
   // clear interrupt flags
@@ -970,6 +970,9 @@ int16_t LR11x0::checkDataRate(DataRate_t dr, ModemType_t modem) {
     RADIOLIB_CHECK_RANGE(dr.lora.spreadingFactor, 5, 12, RADIOLIB_ERR_INVALID_SPREADING_FACTOR);
     RADIOLIB_CHECK_RANGE(dr.lora.bandwidth, 62500, RADIOLIB_UNIT_KILO(500), RADIOLIB_ERR_INVALID_BANDWIDTH);
     RADIOLIB_CHECK_RANGE(dr.lora.codingRate, 4, 8, RADIOLIB_ERR_INVALID_CODING_RATE);
+    if(dr.lora.longInterleave && (dr.lora.codingRate == 7)) {
+      return(RADIOLIB_ERR_INVALID_CODING_RATE);
+    }
     return(RADIOLIB_ERR_NONE);
   
   }
@@ -977,24 +980,24 @@ int16_t LR11x0::checkDataRate(DataRate_t dr, ModemType_t modem) {
   return(state);
 }
 
-int16_t LR11x0::setPreambleLength(size_t preambleLength, size_t preambleDetLength) {
+int16_t LR11x0::setPreambleLength(size_t len, uint32_t detLen) {
   // check active modem
   uint8_t type = RADIOLIB_LR11X0_PACKET_TYPE_NONE;
   int16_t state = getPacketType(&type);
   RADIOLIB_ASSERT(state);
   if(type == RADIOLIB_LR11X0_PACKET_TYPE_LORA) {
-    this->preambleLengthLoRa = preambleLength;
+    this->preambleLengthLoRa = len;
     return(setPacketParamsLoRa(this->preambleLengthLoRa, this->headerType,  this->implicitLen, this->crcTypeLoRa, (uint8_t)this->invertIQEnabled));
   } else if(type == RADIOLIB_LR11X0_PACKET_TYPE_GFSK) {
-    this->preambleLengthGFSK = preambleLength;
-    this->preambleDetLength = preambleDetLength;
+    this->preambleLengthGFSK = len;
+    this->preambleDetLength = detLen;
 
     // if no value is specified for preambleDetLength, use the value best corresponding to preambleLength
-    if(preambleDetLength == 0xFFFFFFFF) {
-      this->preambleDetLength = preambleLength >= 32 ? RADIOLIB_LR11X0_GFSK_PREAMBLE_DETECT_32_BITS :
-                                preambleLength >= 24 ? RADIOLIB_LR11X0_GFSK_PREAMBLE_DETECT_24_BITS :
-                                preambleLength >= 16 ? RADIOLIB_LR11X0_GFSK_PREAMBLE_DETECT_16_BITS :
-                                preambleLength >   0 ? RADIOLIB_LR11X0_GFSK_PREAMBLE_DETECT_8_BITS :
+    if(detLen == 0xFFFFFFFFUL) {
+      this->preambleDetLength = len >= 32 ? RADIOLIB_LR11X0_GFSK_PREAMBLE_DETECT_32_BITS :
+                                len >= 24 ? RADIOLIB_LR11X0_GFSK_PREAMBLE_DETECT_24_BITS :
+                                len >= 16 ? RADIOLIB_LR11X0_GFSK_PREAMBLE_DETECT_16_BITS :
+                                len >   0 ? RADIOLIB_LR11X0_GFSK_PREAMBLE_DETECT_8_BITS :
                                 RADIOLIB_LR11X0_GFSK_PREAMBLE_DETECT_DISABLED;
     }
     return(setPacketParamsGFSK(this->preambleLengthGFSK, this->preambleDetLength, this->syncWordLength, this->addrComp, this->packetType, 
@@ -1172,23 +1175,32 @@ size_t LR11x0::getPacketLength(bool update) {
 size_t LR11x0::getPacketLength(bool update, uint8_t* offset) {
   (void)update;
 
-  // in implicit mode, return the cached value if the offset was not requested
+  // in implicit or fixed packet length mode, return the cached value if the offset was not requested
   uint8_t type = RADIOLIB_LR11X0_PACKET_TYPE_NONE;
   (void)getPacketType(&type);
-  if((type == RADIOLIB_LR11X0_PACKET_TYPE_LORA) && (this->headerType == RADIOLIB_LRXXXX_LORA_HEADER_IMPLICIT) && (!offset)) {
+  if(((type == RADIOLIB_LR11X0_PACKET_TYPE_LORA) && (this->headerType == RADIOLIB_LRXXXX_LORA_HEADER_IMPLICIT) && (!offset)) ||
+     ((type == RADIOLIB_LR11X0_PACKET_TYPE_GFSK) && (this->headerType == RADIOLIB_LR11X0_GFSK_PACKET_LENGTH_FIXED) && (!offset))) {
     return(this->implicitLen);
   }
 
   // if offset was requested, or in explicit mode, we always have to perform the SPI transaction
   uint8_t len = 0;
-  int state = getRxBufferStatus(&len, offset);
-  (void)state;
+  (void)getRxBufferStatus(&len, offset);
+
+  // in GFSK fixed length mode, the returned value seems to always be 255
+  if((type == RADIOLIB_LR11X0_PACKET_TYPE_GFSK) && (this->headerType == RADIOLIB_LR11X0_GFSK_PACKET_LENGTH_FIXED)) {
+    len = this->implicitLen;
+  }
+
   return((size_t)len);
 }
 
 RadioLibTime_t LR11x0::getTimeOnAir(size_t len) {
   ModemType_t modem;
-  getModem(&modem);
+  int16_t state = getModem(&modem);
+  if(state != RADIOLIB_ERR_NONE) {
+    return(0);
+  }
   return(LRxxxx::getToA(len, modem));
 }
 
@@ -1241,7 +1253,16 @@ int16_t LR11x0::setOutputPower(int8_t power, uint8_t paSel, uint8_t regPaSupply,
   return(state);
 }
 
-void LR11x0::setRfSwitchTable(const uint32_t (&pins)[Module::RFSWITCH_MAX_PINS], const Module::RfSwitchMode_t table[]) {
+int16_t LR11x0::applyRfSwitchTable(void) {
+  // try to load the RF switch table provided by user
+  uint32_t pins[Module::RFSWITCH_MAX_PINS];
+  const Module::RfSwitchMode_t* table = nullptr;
+  this->mod->getRfSwitchTable(pins, &table);
+  if(table == nullptr) {
+    // if no RF switch matrix exists, then there's nothing to do
+    return(RADIOLIB_ERR_NONE);
+  }
+
   // find which pins are used
   uint8_t enable = 0;
   for(size_t i = 0; i < Module::RFSWITCH_MAX_PINS; i++) {
@@ -1279,11 +1300,7 @@ void LR11x0::setRfSwitchTable(const uint32_t (&pins)[Module::RFSWITCH_MAX_PINS],
   }
 
   // set it
-  this->setDioAsRfSwitch(enable, modes[0], modes[1], modes[2], modes[3], modes[4], modes[5], modes[6]);
-
-  // also call the Module::setRfSwitchTable to cache the RF switch table
-  // we may need to re-apply it after modem switch
-  this->mod->setRfSwitchTable(pins, table);
+  return(this->setDioAsRfSwitch(enable, modes[0], modes[1], modes[2], modes[3], modes[4], modes[5], modes[6]));
 }
 
 int16_t LR11x0::setStandbyXOSC(bool enable) {
@@ -1371,18 +1388,30 @@ int16_t LR11x0::getVersionInfo(LR11x0VersionInfo_t* info) {
 int16_t LR11x0::updateFirmware(const uint32_t* image, size_t size, bool nonvolatile) {
   RADIOLIB_ASSERT_PTR(image);
 
-  // put the device to bootloader mode
-  int16_t state = this->reboot(true);
-  RADIOLIB_ASSERT(state);
-  this->mod->hal->delay(500);
-
-  // check we're in bootloader
+  // a device left in bootloader mode (e.g. by an interrupted update) rejects the system reboot command,
+  // so check first; read twice, as the first read can return the error status of a previously rejected command
   uint8_t device = 0xFF;
-  state = this->getVersion(NULL, &device, NULL, NULL);
-  RADIOLIB_ASSERT(state);
-  if(device != RADIOLIB_LR11X0_DEVICE_BOOT) {
-    RADIOLIB_DEBUG_BASIC_PRINTLN("Failed to put device to bootloader mode, %02x != %02x", (unsigned int)device, (unsigned int)RADIOLIB_LR11X0_DEVICE_BOOT);
-    return(RADIOLIB_ERR_CHIP_NOT_FOUND);
+  int16_t state = this->getVersion(NULL, &device, NULL, NULL);
+  if(state != RADIOLIB_ERR_NONE) {
+    state = this->getVersion(NULL, &device, NULL, NULL);
+  }
+
+  if((state != RADIOLIB_ERR_NONE) || (device != RADIOLIB_LR11X0_DEVICE_BOOT)) {
+    // put the device to bootloader mode
+    state = this->reboot(true);
+    RADIOLIB_ASSERT(state);
+    this->mod->hal->delay(500);
+
+    // check we're in bootloader
+    device = 0xFF;
+    state = this->getVersion(NULL, &device, NULL, NULL);
+    RADIOLIB_ASSERT(state);
+    if(device != RADIOLIB_LR11X0_DEVICE_BOOT) {
+      RADIOLIB_DEBUG_BASIC_PRINTLN("Failed to put device to bootloader mode, %02x != %02x", (unsigned int)device, (unsigned int)RADIOLIB_LR11X0_DEVICE_BOOT);
+      return(RADIOLIB_ERR_CHIP_NOT_FOUND);
+    }
+  } else {
+    RADIOLIB_DEBUG_BASIC_PRINTLN("Device already in bootloader mode");
   }
 
   // erase the image
@@ -1731,14 +1760,8 @@ int16_t LR11x0::modSetup(uint8_t modem) {
   state = config(modem);
   RADIOLIB_ASSERT(state);
 
-  // restore RF switch configuration, if it exists
-  uint32_t pins[Module::RFSWITCH_MAX_PINS];
-  const Module::RfSwitchMode_t* table = nullptr;
-  this->mod->getRfSwitchTable(pins, &table);
-  if(table != nullptr) {
-    this->setRfSwitchTable(pins, table);
-  }
-
+  // restore RF switch configuration
+  state = applyRfSwitchTable();
   return(state);
 }
 
@@ -1854,6 +1877,7 @@ int16_t LR11x0::setPacketMode(uint8_t mode, uint8_t len) {
 
   // update cached value
   this->packetType = mode;
+  this->implicitLen = len;
   return(state);
 }
 

@@ -449,10 +449,8 @@ int16_t RF69::readData(uint8_t* data, size_t len) {
 
   // get packet length
   size_t length = getPacketLength();
-  size_t dumpLen = 0;
   if((len != 0) && (len < length)) {
     // user requested less data than we got, only return what was requested
-    dumpLen = length - len;
     length = len;
   }
 
@@ -465,11 +463,6 @@ int16_t RF69::readData(uint8_t* data, size_t len) {
   // read packet data
   this->mod->SPIreadRegisterBurst(RADIOLIB_RF69_REG_FIFO, length, data);
 
-  // dump the bytes that weren't requested
-  if(dumpLen != 0) {
-    clearFIFO(dumpLen);
-  }
-
   // clear internal flag so getPacketLength can return the new packet length
   this->packetLengthQueried = false;
 
@@ -481,6 +474,11 @@ int16_t RF69::readData(uint8_t* data, size_t len) {
 int16_t RF69::finishReceive() {
   // set mode to standby to disable RF switch
   int16_t state = standby();
+  RADIOLIB_ASSERT(state);
+
+  // clear fifo
+  state = clearTxBuffer();
+  RADIOLIB_ASSERT(state);
   
   // clear interrupt flags
   clearIRQFlags();
@@ -735,16 +733,16 @@ int16_t RF69::setSyncWord(uint8_t* syncWord, size_t len, uint8_t maxErrBits) {
   return(state);
 }
 
-int16_t RF69::setPreambleLength(size_t preambleLength, size_t preambleDetLength) {
-  (void)preambleDetLength;
+int16_t RF69::setPreambleLength(size_t len, uint32_t detLen) {
+  (void)detLen;
 
   // RF69 configures preamble length in bytes
-  if(preambleLength % 8 != 0) {
+  if(len % 8 != 0) {
     return(RADIOLIB_ERR_INVALID_PREAMBLE_LENGTH);
   }
 
-  uint16_t numBytes = preambleLength / 8;
-  this->preambleLen = preambleLength;
+  uint16_t numBytes = len / 8;
+  this->preambleLen = len;
   int16_t state = this->mod->SPIsetRegValue(RADIOLIB_RF69_REG_PREAMBLE_MSB, (uint8_t)((numBytes >> 8) & 0xFF));
   state |= this->mod->SPIsetRegValue(RADIOLIB_RF69_REG_PREAMBLE_LSB, (uint8_t)(numBytes & 0xFF));
   return(state);
@@ -809,6 +807,12 @@ size_t RF69::getPacketLength(bool update) {
     } else {
       this->packetLength = this->mod->SPIreadRegister(RADIOLIB_RF69_REG_PAYLOAD_LENGTH);
     }
+
+    // clamp to the maximum allowed packet length
+    if(this->packetLength > RADIOLIB_RF69_MAX_PACKET_LENGTH) {
+      this->packetLength = RADIOLIB_RF69_MAX_PACKET_LENGTH;
+    }
+
     this->packetLengthQueried = true;
   }
 
@@ -957,14 +961,6 @@ int16_t RF69::setRSSIThreshold(float dbm) {
   return this->mod->SPIsetRegValue(RADIOLIB_RF69_REG_RSSI_THRESH, (uint8_t)(-2.0f * dbm), 7, 0);
 }
 
-void RF69::setRfSwitchPins(uint32_t rxEn, uint32_t txEn) {
-  this->mod->setRfSwitchPins(rxEn, txEn);
-}
-
-void RF69::setRfSwitchTable(const uint32_t (&pins)[Module::RFSWITCH_MAX_PINS], const Module::RfSwitchMode_t table[]) {
-  this->mod->setRfSwitchTable(pins, table);
-}
-
 uint8_t RF69::randomByte() {
   // set mode to Rx
   setMode(RADIOLIB_RF69_RX);
@@ -1012,6 +1008,11 @@ Module* RF69::getMod() {
 
 int16_t RF69::getChipVersion() {
   return(this->mod->SPIgetRegValue(RADIOLIB_RF69_REG_VERSION));
+}
+
+int16_t RF69::clearTxBuffer() {
+  this->mod->SPIwriteRegister(RADIOLIB_RF69_REG_IRQ_FLAGS_2, RADIOLIB_RF69_IRQ_FIFO_OVERRUN);
+  return(RADIOLIB_ERR_NONE);
 }
 
 int16_t RF69::config() {
@@ -1096,13 +1097,6 @@ int16_t RF69::setMode(uint8_t mode) {
 void RF69::clearIRQFlags() {
   this->mod->SPIwriteRegister(RADIOLIB_RF69_REG_IRQ_FLAGS_1, 0b11111111);
   this->mod->SPIwriteRegister(RADIOLIB_RF69_REG_IRQ_FLAGS_2, 0b11111111);
-}
-
-void RF69::clearFIFO(size_t count) {
-  while(count) {
-    this->mod->SPIreadRegister(RADIOLIB_RF69_REG_FIFO);
-    count--;
-  }
 }
 
 #endif

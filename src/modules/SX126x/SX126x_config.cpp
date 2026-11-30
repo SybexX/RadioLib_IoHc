@@ -142,20 +142,20 @@ float SX126x::getCurrentLimit() {
   return((float)ocp * 2.5f);
 }
 
-int16_t SX126x::setPreambleLength(size_t preambleLength, size_t preambleDetLength) {
+int16_t SX126x::setPreambleLength(size_t len, uint32_t detLen) {
   uint8_t modem = getPacketType();
   if(modem == RADIOLIB_SX126X_PACKET_TYPE_LORA) {
-    this->preambleLengthLoRa = preambleLength;
+    this->preambleLengthLoRa = len;
     return(setPacketParams(this->preambleLengthLoRa, this->crcTypeLoRa, this->implicitLen, this->headerType, this->invertIQEnabled));
   } else if(modem == RADIOLIB_SX126X_PACKET_TYPE_GFSK) {
-    this->preambleLengthFSK = preambleLength;
+    this->preambleLengthFSK = len;
     // maximum preamble detector length is limited by sync word length
     // for details, see the note in SX1261 datasheet, Rev 2.1, section 6.2.2.1, page 45
     uint8_t maxDetLen = RADIOLIB_MIN(this->syncWordLength, this->preambleLengthFSK);
-    this->preambleDetLength = RADIOLIB_MIN(maxDetLen, preambleDetLength);
+    this->preambleDetLength = RADIOLIB_MIN(maxDetLen, detLen);
 
     // if no value is specified for preambleDetLength, use the value best corresponding to preambleLength
-    if(preambleDetLength == 0xFFFFFFFF) {
+    if(detLen == 0xFFFFFFFFUL) {
       this->preambleDetLength = maxDetLen >= 32 ? RADIOLIB_SX126X_GFSK_PREAMBLE_DETECT_32 :
                                 maxDetLen >= 24 ? RADIOLIB_SX126X_GFSK_PREAMBLE_DETECT_24 :
                                 maxDetLen >= 16 ? RADIOLIB_SX126X_GFSK_PREAMBLE_DETECT_16 :
@@ -244,6 +244,9 @@ int16_t SX126x::checkDataRate(DataRate_t dr, ModemType_t modem) {
     RADIOLIB_CHECK_RANGE(dr.lora.spreadingFactor, 5, 12, RADIOLIB_ERR_INVALID_SPREADING_FACTOR);
     RADIOLIB_CHECK_RANGE(dr.lora.bandwidth, 7800, RADIOLIB_UNIT_KILO(500), RADIOLIB_ERR_INVALID_BANDWIDTH);
     RADIOLIB_CHECK_RANGE(dr.lora.codingRate, 4, 8, RADIOLIB_ERR_INVALID_CODING_RATE);
+    if(dr.lora.longInterleave && (dr.lora.codingRate == 7)) {
+      return(RADIOLIB_ERR_INVALID_CODING_RATE);
+    }
     return(RADIOLIB_ERR_NONE);
   
   }
@@ -515,14 +518,6 @@ int16_t SX126x::setRegulatorDCDC() {
 
 int16_t SX126x::setEncoding(uint8_t encoding) {
   return(setWhitening(encoding));
-}
-
-void SX126x::setRfSwitchPins(uint32_t rxEn, uint32_t txEn) {
-  this->mod->setRfSwitchPins(rxEn, txEn);
-}
-
-void SX126x::setRfSwitchTable(const uint32_t (&pins)[Module::RFSWITCH_MAX_PINS], const Module::RfSwitchMode_t table[]) {
-  this->mod->setRfSwitchTable(pins, table);
 }
 
 int16_t SX126x::forceLDRO(bool enable) {

@@ -507,10 +507,8 @@ int16_t SX127x::readData(uint8_t* data, size_t len) {
 
   // get packet length
   size_t length = getPacketLength();
-  size_t dumpLen = 0;
   if((len != 0) && (len < length)) {
     // user requested less data than we got, only return what was requested
-    dumpLen = length - len;
     length = len;
   }
 
@@ -544,11 +542,6 @@ int16_t SX127x::readData(uint8_t* data, size_t len) {
   // read packet data
   this->mod->SPIreadRegisterBurst(RADIOLIB_SX127X_REG_FIFO, length, data);
 
-  // dump the bytes that weren't requested
-  if(dumpLen != 0) {
-    clearFIFO(dumpLen);
-  }
-
   // clear internal flag so getPacketLength can return the new packet length
   this->packetLengthQueried = false;
 
@@ -563,16 +556,12 @@ int16_t SX127x::finishReceive() {
   int16_t state = standby();
   RADIOLIB_ASSERT(state);
 
+  // dump the FIFO
+  state = clearTxBuffer();
+  RADIOLIB_ASSERT(state);
+
   // clear interrupt flags
-  uint32_t mask = RADIOLIB_SX127X_FLAGS_ALL;
-  if(getActiveModem() == RADIOLIB_SX127X_FSK_OOK) {
-    // in FSK mode, when the FIFO overrun flag is cleared, FIFO is dumped
-    // so only clear the flag if it is actually set
-    if(this->mod->SPIgetRegValue(RADIOLIB_SX127X_REG_IRQ_FLAGS_2, 4, 4) != RADIOLIB_SX127X_FLAG_FIFO_OVERRUN) {
-      mask &= ~(RADIOLIB_SX127X_FLAG_FIFO_OVERRUN << 8);
-    }
-  }
-  return(clearIrqFlags(mask));
+  return(clearIrqFlags(RADIOLIB_SX127X_FLAGS_ALL));
 }
 
 int16_t SX127x::startChannelScan() {
@@ -652,8 +641,8 @@ int16_t SX127x::setCurrentLimit(uint8_t currentLimit) {
   return(state);
 }
 
-int16_t SX127x::setPreambleLength(size_t preambleLength, size_t preambleDetLength) {
-  (void)preambleDetLength;
+int16_t SX127x::setPreambleLength(size_t len, uint32_t detLen) {
+  (void)detLen;
   
   // set mode to standby
   int16_t state = setMode(RADIOLIB_SX127X_STANDBY);
@@ -663,18 +652,18 @@ int16_t SX127x::setPreambleLength(size_t preambleLength, size_t preambleDetLengt
   uint8_t modem = getActiveModem();
   if(modem == RADIOLIB_SX127X_LORA) {
     // check allowed range
-    if(preambleLength < 6) {
+    if(len < 6) {
       return(RADIOLIB_ERR_INVALID_PREAMBLE_LENGTH);
     }
 
     // set preamble length
-    state = this->mod->SPIsetRegValue(RADIOLIB_SX127X_REG_PREAMBLE_MSB, (uint8_t)((preambleLength >> 8) & 0xFF));
-    state |= this->mod->SPIsetRegValue(RADIOLIB_SX127X_REG_PREAMBLE_LSB, (uint8_t)(preambleLength & 0xFF));
+    state = this->mod->SPIsetRegValue(RADIOLIB_SX127X_REG_PREAMBLE_MSB, (uint8_t)((len >> 8) & 0xFF));
+    state |= this->mod->SPIsetRegValue(RADIOLIB_SX127X_REG_PREAMBLE_LSB, (uint8_t)(len & 0xFF));
     return(state);
 
   } else if(modem == RADIOLIB_SX127X_FSK_OOK) {
     // set preamble length (in bytes)
-    uint16_t numBytes = preambleLength / 8;
+    uint16_t numBytes = len / 8;
     state = this->mod->SPIsetRegValue(RADIOLIB_SX127X_REG_PREAMBLE_MSB_FSK, (uint8_t)((numBytes >> 8) & 0xFF));
     state |= this->mod->SPIsetRegValue(RADIOLIB_SX127X_REG_PREAMBLE_LSB_FSK, (uint8_t)(numBytes & 0xFF));
     return(state);
@@ -1192,7 +1181,8 @@ RadioLibTime_t SX127x::getTimeOnAir(size_t len) {
       return(calculateTimeOnAir((ModemType_t)RADIOLIB_MODEM_FSK, dr, pc, len));
     }
     default:
-      return(RADIOLIB_ERR_WRONG_MODEM);
+      RADIOLIB_DEBUG_BASIC_PRINTLN("Called getTimeOnAir() for invalid modem (%02x)!", modem);
+      return(0);
   }
 }
 
@@ -1443,14 +1433,6 @@ uint8_t SX127x::getModemStatus() {
   return(this->mod->SPIreadRegister(RADIOLIB_SX127X_REG_MODEM_STAT));
 }
 
-void SX127x::setRfSwitchPins(uint32_t rxEn, uint32_t txEn) {
-  this->mod->setRfSwitchPins(rxEn, txEn);
-}
-
-void SX127x::setRfSwitchTable(const uint32_t (&pins)[Module::RFSWITCH_MAX_PINS], const Module::RfSwitchMode_t table[]) {
-  this->mod->setRfSwitchTable(pins, table);
-}
-
 uint8_t SX127x::randomByte() {
   // check active modem
   uint8_t rssiValueReg = RADIOLIB_SX127X_REG_RSSI_WIDEBAND;
@@ -1648,13 +1630,6 @@ int16_t SX127x::setActiveModem(uint8_t modem) {
   // set mode to STANDBY
   state |= setMode(RADIOLIB_SX127X_STANDBY);
   return(state);
-}
-
-void SX127x::clearFIFO(size_t count) {
-  while(count) {
-    this->mod->SPIreadRegister(RADIOLIB_SX127X_REG_FIFO);
-    count--;
-  }
 }
 
 int16_t SX127x::invertIQ(bool enable) {
@@ -1923,6 +1898,12 @@ int16_t SX127x::clearTxBuffer() {
   int16_t modem = getActiveModem();
   if(modem == RADIOLIB_SX127X_FSK_OOK) {
     this->mod->SPIwriteRegister(RADIOLIB_SX127X_REG_IRQ_FLAGS_2, RADIOLIB_SX127X_FLAG_FIFO_OVERRUN);
+  } else {
+    size_t count = getPacketLength();
+    while(count) {
+      this->mod->SPIreadRegister(RADIOLIB_SX127X_REG_FIFO);
+      count--;
+    }
   }
   return(RADIOLIB_ERR_NONE);
 }
