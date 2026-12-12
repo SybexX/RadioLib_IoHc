@@ -210,7 +210,7 @@ int16_t LR2021::transmit(const uint8_t* data, size_t len, uint8_t addr) {
       return(RADIOLIB_ERR_PACKET_TOO_LONG);
     }  
   } 
-  if(len > RADIOLIB_LR2021_MAX_PACKET_LENGTH) {
+  if(len > RADIOLIB_LR2021_FIFO_MAX_SIZE) {
     return(RADIOLIB_ERR_PACKET_TOO_LONG);
   }
 
@@ -489,7 +489,8 @@ int16_t LR2021::startReceiveDutyCycleAuto(uint16_t senderPreambleLength, uint16_
     .lora = {
       .spreadingFactor = this->spreadingFactor,
       .bandwidth = this->bandwidthHz,
-      .codingRate = this->codingRate,
+      .codingRate = 0, // CR is not used for Rx DC calculation
+      .longInterleave = 0,
     }
   };
   int16_t state = calculateRxDutyCycle(senderPreambleLength, this->preambleLengthLoRa, minSymbols, &dr, &wakePeriod, &sleepPeriod);
@@ -748,7 +749,12 @@ bool LR2021::findChip(void) {
 
     // read the version
     int16_t state = getVersion(&fwMajor, &fwMinor);
-    RADIOLIB_ASSERT(state);
+    if(state != RADIOLIB_ERR_NONE) {
+      RADIOLIB_DEBUG_BASIC_PRINTLN("Version read failed, code %d (%d of 10 tries)", (int)state, (int)i);
+      this->mod->hal->delay(10);
+      i++;
+      continue;
+    }
 
     if((fwMajor == expMajor) && (fwMinor == expMinor)) {
       RADIOLIB_DEBUG_BASIC_PRINTLN("Found %s", this->chipName());
@@ -1042,7 +1048,7 @@ int16_t LR2021::stageMode(RadioModeType_t mode, RadioModeConfig_t* cfg) {
   
     case(RADIOLIB_RADIO_MODE_TX): {
       // check packet length
-      if(cfg->transmit.len > RADIOLIB_LR2021_MAX_PACKET_LENGTH) {
+      if(cfg->transmit.len > RADIOLIB_LR2021_FIFO_MAX_SIZE) {
         return(RADIOLIB_ERR_PACKET_TOO_LONG);
       }
 
@@ -1111,7 +1117,7 @@ int16_t LR2021::writeTxBuffer(const uint8_t* data, size_t len) {
   if(data == NULL) {
     return(RADIOLIB_ERR_NULL_POINTER);
   }
-  if(len > RADIOLIB_LR2021_MAX_PACKET_LENGTH) {
+  if(len > RADIOLIB_LR2021_FIFO_MAX_SIZE) {
     return(RADIOLIB_ERR_PACKET_TOO_LONG);
   }
 

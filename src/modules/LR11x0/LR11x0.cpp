@@ -21,13 +21,13 @@ LR11x0::LR11x0(Module* mod) : LRxxxx(mod) {
   this->irqMap[RADIOLIB_IRQ_TIMEOUT] = RADIOLIB_LR11X0_IRQ_TIMEOUT;
 }
 
-int16_t LR11x0::begin(uint32_t bw, uint8_t sf, uint8_t cr, uint8_t syncWord, uint16_t preambleLength, bool high) {
+int16_t LR11x0::begin(uint32_t bw, uint8_t sf, uint8_t cr, uint8_t syncWord, uint16_t preambleLength) {
   // set module properties and perform initial setup
   int16_t state = this->modSetup(RADIOLIB_LR11X0_PACKET_TYPE_LORA);
   RADIOLIB_ASSERT(state);
 
   // configure publicly accessible settings
-  state = setBandwidth(bw, high);
+  state = setBandwidth(bw);
   RADIOLIB_ASSERT(state);
 
   state = setSpreadingFactor(sf);
@@ -416,7 +416,8 @@ int16_t LR11x0::startReceiveDutyCycleAuto(uint16_t senderPreambleLength, uint16_
     .lora = {
       .spreadingFactor = this->spreadingFactor,
       .bandwidth = this->bandwidthHz,
-      .codingRate = this->codingRate,
+      .codingRate = 0, // CR is not used for Rx DC calculation
+      .longInterleave = 0,
     }
   };
   int16_t state = calculateRxDutyCycle(senderPreambleLength, this->preambleLengthLoRa, minSymbols, &dr, &wakePeriod, &sleepPeriod);
@@ -558,10 +559,6 @@ int16_t LR11x0::getChannelScanResult() {
 }
 
 int16_t LR11x0::setBandwidth(uint32_t bw) {
-  return(this->setBandwidth(bw, false));
-}
-
-int16_t LR11x0::setBandwidth(uint32_t bw, bool high) {
   // check active modem
   uint8_t type = RADIOLIB_LR11X0_PACKET_TYPE_NONE;
   int16_t state = getPacketType(&type);
@@ -571,38 +568,33 @@ int16_t LR11x0::setBandwidth(uint32_t bw, bool high) {
   }
 
   // check allowed bandwidth values
-  if(high) {
-    switch(bw) {
-      case(203125):
-        this->bandwidth = RADIOLIB_LR11X0_LORA_BW_203_125;
-        break;
-      case(406250):
-        this->bandwidth = RADIOLIB_LR11X0_LORA_BW_406_25;
-        break;
-      case(812500):
-        this->bandwidth = RADIOLIB_LR11X0_LORA_BW_812_50;
-        break;
-      default:
-        return(RADIOLIB_ERR_INVALID_BANDWIDTH);
-    }
-    
-  } else {
-    switch(bw)  {
-      case(62500):
-        this->bandwidth = RADIOLIB_LR11X0_LORA_BW_62_5;
-        break;
-      case(RADIOLIB_UNIT_KILO(125)):
-        this->bandwidth = RADIOLIB_LR11X0_LORA_BW_125_0;
-        break;
-      case(RADIOLIB_UNIT_KILO(250)):
-        this->bandwidth = RADIOLIB_LR11X0_LORA_BW_250_0;
-        break;
-      case(RADIOLIB_UNIT_KILO(500)):
-        this->bandwidth = RADIOLIB_LR11X0_LORA_BW_500_0;
-        break;
-      default:
-        return(RADIOLIB_ERR_INVALID_BANDWIDTH);
-    }
+  switch(bw)  {
+    case(62500): // exact
+      this->bandwidth = RADIOLIB_LR11X0_LORA_BW_62_5;
+      break;
+    case(203125): // exact
+    case(RADIOLIB_UNIT_KILO(203)): // approximate
+      this->bandwidth = RADIOLIB_LR11X0_LORA_BW_203_125;
+      break;
+    case(RADIOLIB_UNIT_KILO(125)): // exact
+      this->bandwidth = RADIOLIB_LR11X0_LORA_BW_125_0;
+      break;
+    case(RADIOLIB_UNIT_KILO(250)): // exact
+      this->bandwidth = RADIOLIB_LR11X0_LORA_BW_250_0;
+      break;
+    case(406250): // exact
+    case(RADIOLIB_UNIT_KILO(406)): // approximate
+      this->bandwidth = RADIOLIB_LR11X0_LORA_BW_406_25;
+      break;
+    case(RADIOLIB_UNIT_KILO(500)): // exact
+      this->bandwidth = RADIOLIB_LR11X0_LORA_BW_500_0;
+      break;
+    case(812500): // exact
+    case(RADIOLIB_UNIT_KILO(812)): // approximate
+      this->bandwidth = RADIOLIB_LR11X0_LORA_BW_812_50;
+      break;
+    default:
+      return(RADIOLIB_ERR_INVALID_BANDWIDTH);
   }
 
   // update modulation parameters
@@ -968,7 +960,7 @@ int16_t LR11x0::checkDataRate(DataRate_t dr, ModemType_t modem) {
 
   } else if(modem == RADIOLIB_MODEM_LORA) {
     RADIOLIB_CHECK_RANGE(dr.lora.spreadingFactor, 5, 12, RADIOLIB_ERR_INVALID_SPREADING_FACTOR);
-    RADIOLIB_CHECK_RANGE(dr.lora.bandwidth, 62500, RADIOLIB_UNIT_KILO(500), RADIOLIB_ERR_INVALID_BANDWIDTH);
+    RADIOLIB_CHECK_RANGE(dr.lora.bandwidth, 62500, 812500, RADIOLIB_ERR_INVALID_BANDWIDTH);
     RADIOLIB_CHECK_RANGE(dr.lora.codingRate, 4, 8, RADIOLIB_ERR_INVALID_CODING_RATE);
     if(dr.lora.longInterleave && (dr.lora.codingRate == 7)) {
       return(RADIOLIB_ERR_INVALID_CODING_RATE);
@@ -1146,6 +1138,28 @@ float LR11x0::getSNR() {
   }
 
   return(val);
+}
+
+int32_t LR11x0::getFrequencyError() {
+  uint32_t raw = 0;
+  int16_t state = this->readRegMem32(RADIOLIB_LR11X0_REG_FREQ_ERR, &raw, 1);
+  if(state != RADIOLIB_ERR_NONE) {
+    return(0);
+  }
+  raw &= 0x0FFFFF;
+
+  // check the first bit
+  int32_t error;
+  if (raw & 0x80000) {
+    // frequency error is negative
+    raw |= (uint32_t) 0xFFF00000;
+    raw = ~raw + 1;
+    error = raw * this->bandwidthHz * (155.0f / -160000000.0f);
+  } else {
+    error = raw * this->bandwidthHz * (155.0f / 160000000.0f);
+  }
+
+  return(error);
 }
 
 float LR11x0::getVoltage() {
@@ -1758,6 +1772,28 @@ int16_t LR11x0::modSetup(uint8_t modem) {
 
   // configure settings not accessible by API
   state = config(modem);
+
+  // if something failed, check the device errors
+  if(state != RADIOLIB_ERR_NONE) {
+    // unless mode is forced to standby, device errors will be 0
+    standby();
+    uint16_t errors = 0;
+    getErrors(&errors);
+    RADIOLIB_DEBUG_BASIC_PRINTLN("Calibration failed, device errors: 0x%X", errors);
+
+    // SPI command fail and oscillator start error flag indicate incorrectly set oscillator
+    if((state == RADIOLIB_ERR_SPI_CMD_FAILED) && (errors & RADIOLIB_LR11X0_ERROR_STAT_HF_XOSC_START_ERR)) {
+      // typically users with XTAL devices will try to call the default begin method
+      // disable TCXO and try to run config again
+      this->tcxoVoltage = RadioLibTCXOVoltage_t::VoltageNone;
+      RADIOLIB_DEBUG_BASIC_PRINTLN("Bad oscillator selected, trying XTAL");
+
+      state = setTCXO(RadioLibTCXOVoltage_t::VoltageNone);
+      RADIOLIB_ASSERT(state);
+
+      state = config(modem);
+    }
+  }
   RADIOLIB_ASSERT(state);
 
   // restore RF switch configuration
@@ -1775,7 +1811,12 @@ bool LR11x0::findChip(uint8_t ver) {
 
     // read the version
     int16_t state = getVersionInfo(&versionInfo);
-    RADIOLIB_ASSERT(state);
+    if(state != RADIOLIB_ERR_NONE) {
+      RADIOLIB_DEBUG_BASIC_PRINTLN("Version read failed, code %d (%d of 10 tries)", (int)state, (int)i);
+      this->mod->hal->delay(10);
+      i++;
+      continue;
+    }
 
     if((versionInfo.device == ver) || (versionInfo.device == RADIOLIB_LR11X0_DEVICE_BOOT)) {
       this->versionDevice = versionInfo.device;
@@ -1816,37 +1857,7 @@ bool LR11x0::findChip(uint8_t ver) {
 
 int16_t LR11x0::config(uint8_t modem) {
   int16_t state = RADIOLIB_ERR_UNKNOWN;
-
-  // set Rx/Tx fallback mode
-  state = this->setRxTxFallbackMode(this->standbyXOSC ? RADIOLIB_LR11X0_FALLBACK_MODE_STBY_XOSC : RADIOLIB_LR11X0_FALLBACK_MODE_STBY_RC);
-  RADIOLIB_ASSERT(state);
-
-  // clear IRQ
-  state = this->clearIrqState(RADIOLIB_LR11X0_IRQ_ALL);
-  state |= this->setDioIrqParams(RADIOLIB_LR11X0_IRQ_NONE);
-  RADIOLIB_ASSERT(state);
-
-  // calibrate all blocks
-  state = this->calibrate(RADIOLIB_LR11X0_CALIBRATE_ALL);
-
-  // wait for calibration completion
-  this->mod->hal->delay(5);
-  while(this->mod->hal->digitalRead(this->mod->getGpio())) {
-    this->mod->hal->yield();
-  }
   
-  // if something failed, show the device errors
-  #if RADIOLIB_DEBUG_BASIC
-  if(state != RADIOLIB_ERR_NONE) {
-    // unless mode is forced to standby, device errors will be 0
-    standby();
-    uint16_t errors = 0;
-    getErrors(&errors);
-    RADIOLIB_DEBUG_BASIC_PRINTLN("Calibration failed, device errors: 0x%X", errors);
-  }
-  #endif
-  RADIOLIB_ASSERT(state);
-
   // enable driving DIOs in sleep mode
   // this prevents IRQ going high when the device goes to sleep
   // especially when using Rx duty cycle, this would make it look like received packets
@@ -1859,7 +1870,28 @@ int16_t LR11x0::config(uint8_t modem) {
 
   // set modem
   state = this->setPacketType(modem);
-  return(state);
+  RADIOLIB_ASSERT(state);
+
+  // set Rx/Tx fallback mode
+  state = this->setRxTxFallbackMode(this->standbyXOSC ? RADIOLIB_LR11X0_FALLBACK_MODE_STBY_XOSC : RADIOLIB_LR11X0_FALLBACK_MODE_STBY_RC);
+  RADIOLIB_ASSERT(state);
+
+  // clear IRQ
+  state = this->clearIrqState(RADIOLIB_LR11X0_IRQ_ALL);
+  state |= this->setDioIrqParams(RADIOLIB_LR11X0_IRQ_NONE);
+  RADIOLIB_ASSERT(state);
+
+  // calibrate all blocks
+  state = this->calibrate(RADIOLIB_LR11X0_CALIBRATE_ALL);
+  RADIOLIB_ASSERT(state);
+
+  // wait for calibration completion
+  this->mod->hal->delay(5);
+  while(this->mod->hal->digitalRead(this->mod->getGpio())) {
+    this->mod->hal->yield();
+  }
+  
+  return(this->mod->SPIcheckStream());
 }
 
 int16_t LR11x0::setPacketMode(uint8_t mode, uint8_t len) {

@@ -11,6 +11,7 @@
 #include "../LR11x0/LR_common.h"
 #include "LR2021_commands.h"
 #include "LR2021_types.h"
+#include "LR2021_registers.h"
 
 // LR2021 physical layer properties
 #define RADIOLIB_LR2021_FREQUENCY_STEP_SIZE                     1.0
@@ -571,14 +572,14 @@ class LR2021: public LRxxxx {
       \param len Packet length.
       \returns \ref status_codes
     */
-    int16_t fixedPacketLengthMode(uint8_t len = RADIOLIB_LR2021_MAX_PACKET_LENGTH);
+    int16_t fixedPacketLengthMode(uint16_t len = RADIOLIB_LR2021_MAX_PACKET_LENGTH);
 
     /*!
       \brief Set modem in variable packet length mode. Available in GFSK mode only.
       \param maxLen Maximum packet length.
       \returns \ref status_codes
     */
-    int16_t variablePacketLengthMode(uint8_t maxLen = RADIOLIB_LR2021_MAX_PACKET_LENGTH);
+    int16_t variablePacketLengthMode(uint16_t maxLen = RADIOLIB_LR2021_MAX_PACKET_LENGTH);
 
     /*!
       \brief Sets GFSK whitening parameters.
@@ -949,6 +950,35 @@ class LR2021: public LRxxxx {
       \returns \ref status_codes
     */
     int16_t enableRxFifoInterrupt(uint16_t level);
+    
+    /*!
+      \brief Upload binary patch into the device PRAM. Patches must be uploaded again on every power cycle.
+      \param patch Binary patch to upload.
+      \param len Length of the binary patch in 4-byte words.
+      \param nonvolatile Set to true when the patch is saved in non-volatile memory of the host processor,
+      or to false when the patch is in its RAM.
+      \returns \ref status_codes
+    */
+    int16_t uploadPatch(const uint32_t* patch, size_t len, bool nonvolatile = true);
+    
+    /*!
+      \brief Send a command to be executed by the PRAM binary.
+      \param cmd Command to be sent, used by the PRAM as index to execute a PRAM entry.
+      Use index 0 to run the initial activation/setup entry.
+      \param args Arguments to send to the PRAM. Will not be sent if set to NULL.
+      \param argsLen Length of the arguments array.
+      \param read Pointer to an array where the reply from the PRAM will be saved to.
+      \param readLen Length of the reply to read out.
+      \returns \ref status_codes or PRAM return code.
+    */
+    int16_t commandPatch(uint8_t cmd, const uint8_t* args = NULL, size_t argsLen = 0, uint8_t* read = NULL, size_t readLen = 0);
+
+    /*!
+      \brief Check whether the PRAM binary blob is loaded.
+      \returns RADIOLIB_ERR_NONE if currently loaded, RADIOLIB_ERR_PATCH_NOT_LOADED if not
+      and \ref status_codes in all other cases
+    */
+    int16_t checkPatchLoaded(void);
 
 #if !RADIOLIB_GODMODE && !RADIOLIB_LOW_LEVEL
   protected:
@@ -981,7 +1011,7 @@ class LR2021: public LRxxxx {
     const char* chipName(void) const;
     bool subGhzOnly(void) const;
     int16_t config(uint8_t modem);
-    int16_t setPacketMode(uint8_t mode, uint8_t len);
+    int16_t setPacketMode(uint8_t mode, uint16_t len);
     int16_t startCad(uint8_t symbolNum, uint8_t detPeak, bool fast, uint8_t exitMode, RadioLibTime_t timeout);
     void updatePowerLimits(bool highFreq);
 
@@ -1022,8 +1052,6 @@ class LR2021: public LRxxxx {
     int16_t configClkOutputs(uint8_t scaling);
     int16_t setTcxoMode(uint8_t tune, uint32_t startTime);
     int16_t setXoscCpTrim(uint8_t xta, uint8_t xtb, uint8_t startTime);
-    int16_t activatePram(void);
-    int16_t checkPramLoaded(bool* loaded);
     int16_t getPramVersion(uint16_t* version);
 
     // undocumented system commands (credit to https://github.com/beala/lr2021-re)
