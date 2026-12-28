@@ -274,15 +274,13 @@ int16_t SX127x::scanChannel(const ChannelScanConfig_t &cfg) {
   int16_t state = startChannelScan();
   RADIOLIB_ASSERT(state);
 
-  // wait for channel activity detected or timeout
+  // wait for CAD completion
   while(!this->mod->hal->digitalRead(this->mod->getIrq())) {
     this->mod->hal->yield();
-    if(this->mod->hal->digitalRead(this->mod->getGpio())) {
-      return(RADIOLIB_LORA_DETECTED);
-    }
   }
 
-  return(RADIOLIB_CHANNEL_FREE);
+  // check CAD result
+  return(getChannelScanResult());
 }
 
 int16_t SX127x::sleep() {
@@ -1449,6 +1447,10 @@ uint8_t SX127x::randomByte() {
   // read RSSI value 8 times, always keep just the least significant bit
   uint8_t randByte = 0x00;
   for(uint8_t i = 0; i < 8; i++) {
+    // space samples as in Semtech's SX1276Random, even on a fast SPI bus
+    if(i > 0) {
+      this->mod->hal->delay(1);
+    }
     randByte |= ((this->mod->SPIreadRegister(rssiValueReg) & 0x01) << i);
   }
 
